@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chat + Tags</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0f1117;
+      --surface:   #1a1d27;
+      --surface2:  #22263a;
+      --border:    #2e3352;
+      --accent:    #6c63ff;
+      --accent-h:  #8b85ff;
+      --text:      #e2e4f0;
+      --text-muted:#7b80a0;
+      --user-bg:   #2a2f4a;
+      --ai-bg:     #1e2235;
+      --tag-bg:    #1f2440;
+      --tag-hover: #272d4e;
+      --danger:    #ff5f6d;
+      --highlight: rgba(108,99,255,0.25);
+      --radius:    12px;
+      --shadow:    0 4px 24px rgba(0,0,0,0.4);
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── API Key Bar ─────────────────────────────── */
+    #api-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    #api-bar label {
+      font-size: 12px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    #api-key-input {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 13px;
+      padding: 6px 10px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    #api-key-input:focus { border-color: var(--accent); }
+    #api-key-input::placeholder { color: var(--text-muted); }
+
+    /* ── Main Layout ─────────────────────────────── */
+    #main {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── Chat Panel ──────────────────────────────── */
+    #chat-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      border-right: 1px solid var(--border);
+    }
+
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      scroll-behavior: smooth;
+    }
+    #messages::-webkit-scrollbar { width: 6px; }
+    #messages::-webkit-scrollbar-track { background: transparent; }
+    #messages::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    .msg-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+    }
+    .msg-row.user { justify-content: flex-end; }
+    .msg-row.ai   { justify-content: flex-start; }
+
+    .avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+    .avatar.ai-avatar   { background: var(--accent); }
+    .avatar.user-avatar { background: var(--user-bg); border: 1px solid var(--border); }
+
+    .bubble-wrap {
+      display: flex;
+      align-items: flex-end;
+      gap: 6px;
+      max-width: min(72%, 640px);
+    }
+    .msg-row.user .bubble-wrap { flex-direction: row-reverse; }
+
+    .bubble {
+      padding: 10px 14px;
+      border-radius: var(--radius);
+      font-size: 14px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+      position: relative;
+    }
+    .user .bubble {
+      background: var(--user-bg);
+      border: 1px solid var(--border);
+      border-bottom-right-radius: 4px;
+    }
+    .ai .bubble {
+      background: var(--ai-bg);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+    }
+    .ai .bubble.highlighted {
+      background: var(--highlight);
+      border-color: var(--accent);
+      transition: background 0.3s, border-color 0.3s;
+    }
+    .ai .bubble.tagged {
+      border-left: 3px solid var(--accent);
+    }
+
+    /* Tag icon button */
+    .tag-btn {
+      background: none;
+      border: none;
+      cursor: pointer;
+      color: var(--text-muted);
+      padding: 4px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      opacity: 0;
+      transition: opacity 0.15s, color 0.15s, background 0.15s;
+      margin-bottom: 2px;
+    }
+    .msg-row.ai:hover .tag-btn,
+    .tag-btn.active {
+      opacity: 1;
+    }
+    .tag-btn:hover { color: var(--accent); background: var(--surface2); }
+    .tag-btn.active { color: var(--accent); opacity: 1; }
+
+    /* Typing indicator */
+    .typing-bubble {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+      padding: 12px 16px;
+    }
+    .typing-bubble span {
+      width: 7px; height: 7px;
+      background: var(--text-muted);
+      border-radius: 50%;
+      animation: bounce 1.2s infinite ease-in-out;
+    }
+    .typing-bubble span:nth-child(2) { animation-delay: 0.2s; }
+    .typing-bubble span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce {
+      0%, 80%, 100% { transform: translateY(0); opacity: 0.5; }
+      40%            { transform: translateY(-6px); opacity: 1; }
+    }
+
+    /* ── Input Area ──────────────────────────────── */
+    #input-area {
+      padding: 12px 16px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+      flex-shrink: 0;
+    }
+    #msg-input {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.5;
+      padding: 10px 14px;
+      resize: none;
+      outline: none;
+      max-height: 140px;
+      transition: border-color 0.2s;
+      font-family: inherit;
+    }
+    #msg-input:focus { border-color: var(--accent); }
+    #msg-input::placeholder { color: var(--text-muted); }
+
+    #send-btn {
+      background: var(--accent);
+      border: none;
+      border-radius: 10px;
+      color: #fff;
+      cursor: pointer;
+      padding: 10px 18px;
+      font-size: 14px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: background 0.2s, transform 0.1s;
+      flex-shrink: 0;
+      height: 42px;
+    }
+    #send-btn:hover:not(:disabled) { background: var(--accent-h); }
+    #send-btn:active:not(:disabled) { transform: scale(0.97); }
+    #send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* ── Tags Sidebar ────────────────────────────── */
+    #tags-panel {
+      width: 280px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      overflow: hidden;
+    }
+
+    #tags-header {
+      padding: 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    #tags-header h2 {
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+    .tag-count-badge {
+      background: var(--accent);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      border-radius: 10px;
+      padding: 1px 7px;
+      line-height: 1.6;
+    }
+
+    #tags-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    #tags-list::-webkit-scrollbar { width: 4px; }
+    #tags-list::-webkit-scrollbar-track { background: transparent; }
+    #tags-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .empty-tags {
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 13px;
+      padding: 40px 16px;
+      line-height: 1.6;
+    }
+    .empty-tags svg { margin-bottom: 10px; opacity: 0.4; }
+
+    .tag-item {
+      background: var(--tag-bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+      position: relative;
+    }
+    .tag-item:hover { background: var(--tag-hover); border-color: var(--accent); }
+
+    .tag-item-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent-h);
+      margin-bottom: 5px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-right: 22px;
+    }
+    .tag-item-label svg { flex-shrink: 0; }
+
+    .tag-item-preview {
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.5;
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+
+    .tag-delete-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 2px;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      transition: color 0.15s, background 0.15s;
+    }
+    .tag-delete-btn:hover { color: var(--danger); background: rgba(255,95,109,0.1); }
+
+    /* ── Tag Popup ───────────────────────────────── */
+    #tag-popup {
+      position: fixed;
+      z-index: 100;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      box-shadow: var(--shadow);
+      width: 240px;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      animation: popIn 0.15s ease;
+    }
+    #tag-popup.visible { display: flex; }
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.92) translateY(-4px); }
+      to   { opacity: 1; transform: scale(1)   translateY(0); }
+    }
+    #tag-popup-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    #tag-name-input {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 13px;
+      padding: 8px 10px;
+      outline: none;
+      width: 100%;
+      font-family: inherit;
+      transition: border-color 0.2s;
+    }
+    #tag-name-input:focus { border-color: var(--accent); }
+    #tag-name-input::placeholder { color: var(--text-muted); }
+
+    .popup-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .popup-actions button {
+      flex: 1;
+      padding: 7px 0;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: background 0.15s, opacity 0.15s;
+    }
+    #save-tag-btn {
+      background: var(--accent);
+      color: #fff;
+    }
+    #save-tag-btn:hover { background: var(--accent-h); }
+    #cancel-tag-btn {
+      background: var(--surface);
+      color: var(--text-muted);
+      border: 1px solid var(--border) !important;
+    }
+    #cancel-tag-btn:hover { background: var(--border); }
+
+    /* ── Overlay (close popup on outside click) ── */
+    #overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 99;
+    }
+    #overlay.visible { display: block; }
+
+    /* ── Mobile ──────────────────────────────────── */
+    @media (max-width: 640px) {
+      #tags-panel {
+        display: none;
+        position: fixed;
+        right: 0; top: 0; bottom: 0;
+        z-index: 50;
+        box-shadow: var(--shadow);
+        width: 280px;
+      }
+      #tags-panel.open { display: flex; }
+      #mobile-tags-btn {
+        display: flex !important;
+      }
+    }
+
+    #mobile-tags-btn {
+      display: none;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 5px 8px;
+      font-size: 12px;
+      gap: 5px;
+      align-items: center;
+      transition: color 0.15s;
+    }
+    #mobile-tags-btn:hover { color: var(--text); }
+
+    /* Error toast */
+    #error-toast {
+      position: fixed;
+      bottom: 80px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--danger);
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: var(--shadow);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s, transform 0.3s;
+      z-index: 200;
+      max-width: 90vw;
+      text-align: center;
+    }
+    #error-toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+
+<!-- API Key Bar -->
+<div id="api-bar">
+  <label for="api-key-input">API Key</label>
+  <input id="api-key-input" type="password" placeholder="sk-ant-api03-..." autocomplete="off" />
+  <button id="mobile-tags-btn" onclick="toggleTagsPanel()">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+    Tags
+  </button>
+</div>
+
+<!-- Main Layout -->
+<div id="main">
+
+  <!-- Chat Panel -->
+  <div id="chat-panel">
+    <div id="messages">
+      <div class="msg-row ai" id="msg-welcome">
+        <div class="avatar ai-avatar">✦</div>
+        <div class="bubble-wrap">
+          <div class="bubble" id="bubble-welcome">
+            Hello! I'm powered by Claude. Ask me anything — and hover over any of my messages to bookmark them with a custom tag.
+          </div>
+          <button class="tag-btn" title="Add tag" onclick="openTagPopup(event, 'bubble-welcome')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div id="input-area">
+      <textarea id="msg-input" rows="1" placeholder="Message Claude…" maxlength="8000"></textarea>
+      <button id="send-btn" onclick="sendMessage()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        Send
+      </button>
+    </div>
+  </div>
+
+  <!-- Tags Sidebar -->
+  <div id="tags-panel">
+    <div id="tags-header">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent)"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+      <h2>Tags</h2>
+      <span class="tag-count-badge" id="tag-count">0</span>
+    </div>
+    <div id="tags-list">
+      <div class="empty-tags" id="empty-tags">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+        <div>No tags yet.<br/>Hover over an AI message<br/>and click the tag icon.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Tag Popup -->
+<div id="overlay" onclick="closeTagPopup()"></div>
+<div id="tag-popup" role="dialog" aria-modal="true" aria-label="Add tag">
+  <div id="tag-popup-title">Add Tag</div>
+  <input id="tag-name-input" type="text" placeholder="e.g. LangGraph explanation" maxlength="80" />
+  <div class="popup-actions">
+    <button id="cancel-tag-btn" onclick="closeTagPopup()">Cancel</button>
+    <button id="save-tag-btn" onclick="saveTag()">Save Tag</button>
+  </div>
+</div>
+
+<!-- Error Toast -->
+<div id="error-toast"></div>
+
+<script>
+  /* ──────────────────────────────────────────────────
+     State
+  ────────────────────────────────────────────────── */
+  const STORAGE_KEY = 'chat_tags_v1';
+  const HISTORY_KEY = 'chat_history_v1';
+
+  let tags = loadTags();           // { id, label, bubbleId, preview }[]
+  let conversationHistory = [];    // Anthropic messages array
+  let activeTagBubbleId = null;    // which bubble is being tagged
+  let msgCounter = 0;              // for unique bubble ids
+  let isLoading = false;
+
+  /* ──────────────────────────────────────────────────
+     Persistence
+  ────────────────────────────────────────────────── */
+  function loadTags() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
+    catch { return []; }
+  }
+  function saveTags() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(tags));
+  }
+
+  /* ──────────────────────────────────────────────────
+     Rendering helpers
+  ────────────────────────────────────────────────── */
+  function escHtml(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  function renderTagsSidebar() {
+    const list = document.getElementById('tags-list');
+    const empty = document.getElementById('empty-tags');
+    const count = document.getElementById('tag-count');
+
+    count.textContent = tags.length;
+
+    if (tags.length === 0) {
+      list.innerHTML = '';
+      list.appendChild(empty);
+      empty.style.display = '';
+      return;
+    }
+    empty.style.display = 'none';
+
+    // Rebuild list
+    list.innerHTML = '';
+    [...tags].reverse().forEach(tag => {
+      const item = document.createElement('div');
+      item.className = 'tag-item';
+      item.dataset.tagId = tag.id;
+      item.innerHTML = `
+        <div class="tag-item-label">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+          ${escHtml(tag.label)}
+        </div>
+        <div class="tag-item-preview">${escHtml(tag.preview)}</div>
+        <button class="tag-delete-btn" title="Remove tag" onclick="deleteTag(event,'${tag.id}')">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>`;
+      item.addEventListener('click', () => scrollToTag(tag.bubbleId));
+      list.appendChild(item);
+    });
+  }
+
+  /* ──────────────────────────────────────────────────
+     Send Message
+  ────────────────────────────────────────────────── */
+  async function sendMessage() {
+    if (isLoading) return;
+    const input = document.getElementById('msg-input');
+    const text = input.value.trim();
+    if (!text) return;
+
+    const apiKey = document.getElementById('api-key-input').value.trim();
+    if (!apiKey) { showError('Please enter your Anthropic API key above.'); return; }
+
+    input.value = '';
+    resizeTextarea(input);
+
+    // Append user bubble
+    appendUserBubble(text);
+    conversationHistory.push({ role: 'user', content: text });
+
+    // Show typing indicator
+    const typingId = showTyping();
+    isLoading = true;
+    document.getElementById('send-btn').disabled = true;
+
+    try {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true'
+        },
+        body: JSON.stringify({
+          model: 'claude-sonnet-4-20250514',
+          max_tokens: 1000,
+          messages: conversationHistory
+        })
+      });
+
+      removeTyping(typingId);
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        const msg = err?.error?.message || `HTTP ${res.status}`;
+        showError(`API error: ${msg}`);
+        conversationHistory.pop();
+        return;
+      }
+
+      const data = await res.json();
+      const reply = data?.content?.[0]?.text || '(no response)';
+      conversationHistory.push({ role: 'assistant', content: reply });
+      appendAiBubble(reply);
+
+    } catch (e) {
+      removeTyping(typingId);
+      showError(`Network error: ${e.message}`);
+      conversationHistory.pop();
+    } finally {
+      isLoading = false;
+      document.getElementById('send-btn').disabled = false;
+      input.focus();
+    }
+  }
+
+  /* ──────────────────────────────────────────────────
+     Bubble Builders
+  ────────────────────────────────────────────────── */
+  function appendUserBubble(text) {
+    const msgs = document.getElementById('messages');
+    const row = document.createElement('div');
+    row.className = 'msg-row user';
+    row.innerHTML = `
+      <div class="bubble-wrap">
+        <div class="bubble">${escHtml(text)}</div>
+      </div>
+      <div class="avatar user-avatar">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      </div>`;
+    msgs.appendChild(row);
+    scrollBottom();
+  }
+
+  function appendAiBubble(text) {
+    const msgs = document.getElementById('messages');
+    const id = `bubble-${++msgCounter}`;
+    const row = document.createElement('div');
+    row.className = 'msg-row ai';
+    row.id = `row-${id}`;
+
+    // Check if already tagged (from previous session? No — new bubble, but
+    // we don't restore bubble content from history, only tags metadata.)
+    row.innerHTML = `
+      <div class="avatar ai-avatar">✦</div>
+      <div class="bubble-wrap">
+        <div class="bubble" id="${escHtml(id)}">${escHtml(text)}</div>
+        <button class="tag-btn" title="Add tag" onclick="openTagPopup(event,'${escHtml(id)}')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+        </button>
+      </div>`;
+    msgs.appendChild(row);
+    scrollBottom();
+    return id;
+  }
+
+  /* ──────────────────────────────────────────────────
+     Typing Indicator
+  ────────────────────────────────────────────────── */
+  function showTyping() {
+    const msgs = document.getElementById('messages');
+    const id = `typing-${Date.now()}`;
+    const row = document.createElement('div');
+    row.className = 'msg-row ai';
+    row.id = id;
+    row.innerHTML = `
+      <div class="avatar ai-avatar">✦</div>
+      <div class="bubble-wrap">
+        <div class="bubble typing-bubble">
+          <span></span><span></span><span></span>
+        </div>
+      </div>`;
+    msgs.appendChild(row);
+    scrollBottom();
+    return id;
+  }
+  function removeTyping(id) {
+    document.getElementById(id)?.remove();
+  }
+
+  /* ──────────────────────────────────────────────────
+     Tag Popup
+  ────────────────────────────────────────────────── */
+  function openTagPopup(event, bubbleId) {
+    event.stopPropagation();
+    activeTagBubbleId = bubbleId;
+
+    const popup = document.getElementById('tag-popup');
+    const overlay = document.getElementById('overlay');
+    const nameInput = document.getElementById('tag-name-input');
+
+    // Pre-fill if tag exists for this bubble
+    const existing = tags.find(t => t.bubbleId === bubbleId);
+    nameInput.value = existing ? existing.label : '';
+
+    // Position popup near the button
+    const btn = event.currentTarget;
+    const rect = btn.getBoundingClientRect();
+    const popupW = 240;
+    const popupH = 140; // approximate
+
+    let left = rect.left - popupW - 8;
+    if (left < 8) left = rect.right + 8;
+    if (left + popupW > window.innerWidth - 8) left = window.innerWidth - popupW - 8;
+
+    let top = rect.top;
+    if (top + popupH > window.innerHeight - 8) top = window.innerHeight - popupH - 8;
+    if (top < 8) top = 8;
+
+    popup.style.left = left + 'px';
+    popup.style.top  = top  + 'px';
+    popup.classList.add('visible');
+    overlay.classList.add('visible');
+
+    // Mark button active
+    document.querySelectorAll('.tag-btn.active').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+
+    setTimeout(() => nameInput.focus(), 50);
+  }
+
+  function closeTagPopup() {
+    document.getElementById('tag-popup').classList.remove('visible');
+    document.getElementById('overlay').classList.remove('visible');
+    document.querySelectorAll('.tag-btn.active').forEach(b => b.classList.remove('active'));
+    activeTagBubbleId = null;
+  }
+
+  function saveTag() {
+    const label = document.getElementById('tag-name-input').value.trim();
+    if (!label) {
+      document.getElementById('tag-name-input').focus();
+      return;
+    }
+    if (!activeTagBubbleId) return;
+
+    const bubble = document.getElementById(activeTagBubbleId);
+    const preview = bubble ? (bubble.textContent || '').slice(0, 100) : '';
+
+    // Remove existing tag for same bubble (re-tag)
+    const existingIdx = tags.findIndex(t => t.bubbleId === activeTagBubbleId);
+    if (existingIdx !== -1) tags.splice(existingIdx, 1);
+
+    const newTag = {
+      id: `tag-${Date.now()}`,
+      label,
+      bubbleId: activeTagBubbleId,
+      preview
+    };
+    tags.push(newTag);
+    saveTags();
+
+    // Mark bubble as tagged
+    bubble?.classList.add('tagged');
+
+    renderTagsSidebar();
+    closeTagPopup();
+  }
+
+  function deleteTag(event, tagId) {
+    event.stopPropagation();
+    const tag = tags.find(t => t.id === tagId);
+    if (tag) {
+      // Remove tagged styling from bubble
+      document.getElementById(tag.bubbleId)?.classList.remove('tagged');
+    }
+    tags = tags.filter(t => t.id !== tagId);
+    saveTags();
+    renderTagsSidebar();
+  }
+
+  /* ──────────────────────────────────────────────────
+     Scroll & Highlight
+  ────────────────────────────────────────────────── */
+  function scrollToTag(bubbleId) {
+    const bubble = document.getElementById(bubbleId);
+    if (!bubble) { showError('Message no longer in view — start a new chat or scroll up.'); return; }
+    bubble.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    bubble.classList.add('highlighted');
+    setTimeout(() => bubble.classList.remove('highlighted'), 2000);
+
+    // Close mobile tags panel if open
+    document.getElementById('tags-panel').classList.remove('open');
+  }
+
+  function scrollBottom() {
+    const msgs = document.getElementById('messages');
+    msgs.scrollTop = msgs.scrollHeight;
+  }
+
+  /* ──────────────────────────────────────────────────
+     Utilities
+  ────────────────────────────────────────────────── */
+  function showError(msg) {
+    const toast = document.getElementById('error-toast');
+    toast.textContent = msg;
+    toast.classList.add('show');
+    setTimeout(() => toast.classList.remove('show'), 4000);
+  }
+
+  function resizeTextarea(el) {
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 140) + 'px';
+  }
+
+  function toggleTagsPanel() {
+    document.getElementById('tags-panel').classList.toggle('open');
+  }
+
+  /* ──────────────────────────────────────────────────
+     Event Listeners
+  ────────────────────────────────────────────────── */
+  document.getElementById('msg-input').addEventListener('input', function() {
+    resizeTextarea(this);
+  });
+
+  document.getElementById('msg-input').addEventListener('keydown', function(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  });
+
+  document.getElementById('tag-name-input').addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') saveTag();
+    if (e.key === 'Escape') closeTagPopup();
+  });
+
+  /* ──────────────────────────────────────────────────
+     Init
+  ────────────────────────────────────────────────── */
+  renderTagsSidebar();
+
+  // Restore API key from session storage (not persisted across close for security)
+  const savedKey = sessionStorage.getItem('anthropic_api_key');
+  if (savedKey) document.getElementById('api-key-input').value = savedKey;
+
+  document.getElementById('api-key-input').addEventListener('input', function() {
+    sessionStorage.setItem('anthropic_api_key', this.value);
+  });
+</script>
+</body>
+</html>
